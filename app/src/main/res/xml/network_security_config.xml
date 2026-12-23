@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 接口使用明文 HTTP，这里只对目标服务放行。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">24.233.3.182</domain>
+    </domain-config>
+</network-security-config>

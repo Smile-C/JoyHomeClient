@@ -1,10 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
+    <color name="brand">#2F6FED</color>
+    <color name="header_subtitle">#D9FFFFFF</color>
+
+    <color name="screen_bg">#F4F6FA</color>
+    <color name="card_bg">#FFFFFF</color>
+
+    <color name="text_primary">#1B2333</color>
+    <color name="text_secondary">#5C6678</color>
+    <color name="text_tertiary">#8B94A5</color>
+
+    <color name="chip_bg">#E8F0FF</color>
+
+    <color name="avatar_blue">#2F6FED</color>
+    <color name="avatar_pink">#E8629B</color>
+    <color name="avatar_default">#8B94A5</color>
+
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

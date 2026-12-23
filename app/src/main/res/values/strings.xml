@@ -1,3 +1,28 @@
 <resources>
     <string name="app_name">JoyHomeClient</string>
+
+    <string name="home_title">家庭成员</string>
+    <string name="loading_members">正在加载成员…</string>
+    <string name="members_count">共 %1$d 位成员</string>
+    <string name="empty_subtitle">暂无数据</string>
+    <string name="load_failed_short">加载失败</string>
+
+    <string name="retry">重试</string>
+    <string name="empty_members">暂无家庭成员</string>
+
+    <string name="birth_prefix">生日 %1$s</string>
+    <string name="birth_unknown">生日未知</string>
+    <string name="phone_missing">未填写手机号</string>
+    <string name="remark_prefix">备注 · %1$s</string>
+
+    <string name="user_unnamed">未命名</string>
+    <string name="user_default_relation">成员</string>
+    <string name="gender_male">男</string>
+    <string name="gender_female">女</string>
+    <string name="gender_unknown">未知</string>
+
+    <string name="error_http">服务器返回异常（HTTP %1$d）</string>
+    <string name="error_api">接口返回错误：%1$s（code=%2$d）</string>
+    <string name="error_network">网络连接失败，请检查网络或服务地址</string>
+    <string name="error_request">请求失败：%1$s</string>
 </resources>
