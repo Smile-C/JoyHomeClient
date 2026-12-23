@@ -9,6 +9,7 @@ public class User {
     private String name;
     private int gender;
     private String phone;
+    private String avatar;
     private String relation;
     private String remark;
     private String birthTime;
@@ -29,6 +30,10 @@ public class User {
 
     public String getPhone() {
         return phone;
+    }
+
+    public String getAvatar() {
+        return avatar;
     }
 
     public String getRelation() {

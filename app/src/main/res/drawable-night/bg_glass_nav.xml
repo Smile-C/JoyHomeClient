@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 夜间液态玻璃胶囊：深色半透明底 + 冷白描边 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#D92A3039" />
+            <corners android:radius="40dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#70FFFFFF" />
+        </shape>
+    </item>
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="39dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#24FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

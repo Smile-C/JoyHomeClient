@@ -18,9 +18,13 @@ import com.example.joyhomeclient.model.User;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 
 public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
 
@@ -41,8 +45,24 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
         }
     };
 
+    private Set<Long> onlineUserIds = Collections.emptySet();
+
     public UserAdapter() {
         super(DIFF_CALLBACK);
+    }
+
+    /** 刷新在线成员集合，已显示的列表项会重新绑定在线状态。 */
+    public void setOnlineUserIds(Collection<Long> ids) {
+        Set<Long> updated = ids == null || ids.isEmpty()
+                ? Collections.emptySet()
+                : Collections.unmodifiableSet(new HashSet<>(ids));
+        if (updated.equals(onlineUserIds)) {
+            return;
+        }
+        onlineUserIds = updated;
+        if (getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount());
+        }
     }
 
     @NonNull
@@ -55,7 +75,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull UserViewHolder holder, int position) {
-        holder.bind(getItem(position));
+        holder.bind(getItem(position), onlineUserIds);
     }
 
     static class UserViewHolder extends RecyclerView.ViewHolder {
@@ -67,6 +87,8 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
         private final TextView tvPhone;
         private final TextView tvBirth;
         private final TextView tvRemark;
+        private final View presenceDot;
+        private final TextView tvPresence;
 
         UserViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -77,9 +99,11 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
             tvPhone = itemView.findViewById(R.id.tv_phone);
             tvBirth = itemView.findViewById(R.id.tv_birth);
             tvRemark = itemView.findViewById(R.id.tv_remark);
+            presenceDot = itemView.findViewById(R.id.view_presence_dot);
+            tvPresence = itemView.findViewById(R.id.tv_presence);
         }
 
-        void bind(User user) {
+        void bind(User user, Set<Long> onlineUserIds) {
             Context context = itemView.getContext();
 
             String name = TextUtils.isEmpty(user.getName())
@@ -112,6 +136,13 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
             tvPhone.setText(TextUtils.isEmpty(user.getPhone())
                     ? context.getString(R.string.phone_missing)
                     : user.getPhone());
+
+            boolean online = onlineUserIds.contains(user.getId());
+            int presenceColor = context.getColor(
+                    online ? R.color.presence_online : R.color.presence_offline);
+            tvPresence.setText(online ? R.string.presence_online : R.string.presence_offline);
+            tvPresence.setTextColor(presenceColor);
+            presenceDot.setBackgroundTintList(ColorStateList.valueOf(presenceColor));
 
             if (TextUtils.isEmpty(user.getBirthTime())) {
                 tvBirth.setText(R.string.birth_unknown);

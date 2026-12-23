@@ -6,6 +6,8 @@ junitVersion = "1.3.0"
 espressoCore = "3.7.0"
 recyclerview = "1.4.0"
 cardview = "1.0.0"
+fragment = "1.9.2"
+viewpager2 = "1.1.0"
 retrofit = "2.11.0"
 okhttp = "4.12.0"
 
@@ -13,6 +15,8 @@ okhttp = "4.12.0"
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 androidx-cardview = { group = "androidx.cardview", name = "cardview", version.ref = "cardview" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
+androidx-viewpager2 = { group = "androidx.viewpager2", name = "viewpager2", version.ref = "viewpager2" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 retrofit-converter-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
