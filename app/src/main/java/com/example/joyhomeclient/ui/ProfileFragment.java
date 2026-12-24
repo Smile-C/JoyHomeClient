@@ -1,6 +1,7 @@
 package com.example.joyhomeclient.ui;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -8,34 +9,41 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 
+import com.example.joyhomeclient.EditProfileActivity;
 import com.example.joyhomeclient.MainActivity;
 import com.example.joyhomeclient.R;
+import com.example.joyhomeclient.data.PresenceManager;
 import com.example.joyhomeclient.data.SessionManager;
 import com.example.joyhomeclient.model.ApiResponse;
+import com.example.joyhomeclient.model.IpLocation;
 import com.example.joyhomeclient.model.User;
 import com.example.joyhomeclient.network.ApiClient;
-
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import com.example.joyhomeclient.util.AvatarBinder;
+import com.example.joyhomeclient.util.BirthTimeFormat;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 
-/** 我的页：展示当前账号资料并提供退出登录入口。 */
-public class ProfileFragment extends Fragment {
+import java.util.Collections;
+import java.util.Set;
+
+/** 我的页：展示当前账号资料，提供编辑资料与退出登录入口。 */
+public class ProfileFragment extends Fragment implements PresenceManager.Listener {
 
     private static final String TAG = "ProfileFragment";
     /** 底部悬浮导航栏（68dp + 20dp 悬浮间距 + 余量）占用的内容高度。 */
@@ -43,6 +51,7 @@ public class ProfileFragment extends Fragment {
 
     private View currentUserCard;
     private TextView tvCurrentAvatar;
+    private ImageView ivCurrentAvatar;
     private TextView tvCurrentName;
     private TextView tvCurrentRelation;
     private TextView tvCurrentGender;
@@ -51,8 +60,33 @@ public class ProfileFragment extends Fragment {
     private TextView tvInfoGender;
     private TextView tvInfoBirth;
     private TextView tvInfoRemark;
+    private TextView tvInfoIpLocation;
+    private TextView btnEditProfile;
+    private View currentUserPresenceDot;
 
     private Call<ApiResponse<User>> currentUserCall;
+    private Call<ApiResponse<IpLocation>> ipLocationCall;
+
+    /** 已加载成功的当前用户；为 null 时不允许进入编辑页。 */
+    @Nullable
+    private User currentUser;
+
+    private Set<Long> onlineUserIds = Collections.emptySet();
+
+    private final ActivityResultLauncher<Intent> editProfileLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+                    return;
+                }
+                // 先展示编辑页返回的资料，再从服务端确认最终保存结果。
+                User updated = IntentCompat.getSerializableExtra(result.getData(),
+                        EditProfileActivity.EXTRA_UPDATED_USER, User.class);
+                if (updated != null && getContext() != null) {
+                    bindCurrentUser(updated);
+                    // 再从服务端读取一次，确保页面展示的是数据库最终保存的头像地址。
+                    loadCurrentUser();
+                }
+            });
 
     @Nullable
     @Override
@@ -68,6 +102,19 @@ public class ProfileFragment extends Fragment {
         applyInsets(view);
         showCurrentUserPlaceholder();
         loadCurrentUser();
+        loadIpLocation();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        PresenceManager.get().setListener(this);
+    }
+
+    @Override
+    public void onStop() {
+        PresenceManager.get().clearListener(this);
+        super.onStop();
     }
 
     @Override
@@ -76,12 +123,17 @@ public class ProfileFragment extends Fragment {
             currentUserCall.cancel();
             currentUserCall = null;
         }
+        if (ipLocationCall != null) {
+            ipLocationCall.cancel();
+            ipLocationCall = null;
+        }
         super.onDestroyView();
     }
 
     private void bindViews(@NonNull View view) {
         currentUserCard = view.findViewById(R.id.current_user_card);
         tvCurrentAvatar = view.findViewById(R.id.tv_current_avatar);
+        ivCurrentAvatar = view.findViewById(R.id.iv_current_avatar);
         tvCurrentName = view.findViewById(R.id.tv_current_name);
         tvCurrentRelation = view.findViewById(R.id.tv_current_relation);
         tvCurrentGender = view.findViewById(R.id.tv_current_gender);
@@ -90,6 +142,10 @@ public class ProfileFragment extends Fragment {
         tvInfoGender = view.findViewById(R.id.tv_info_gender);
         tvInfoBirth = view.findViewById(R.id.tv_info_birth);
         tvInfoRemark = view.findViewById(R.id.tv_info_remark);
+        tvInfoIpLocation = view.findViewById(R.id.tv_info_ip_location);
+        btnEditProfile = view.findViewById(R.id.btn_edit_profile);
+        currentUserPresenceDot = view.findViewById(R.id.view_current_presence_dot);
+        btnEditProfile.setOnClickListener(v -> openEditProfile());
         view.findViewById(R.id.tv_logout).setOnClickListener(v -> {
             MainActivity host = mainActivity();
             if (host != null) {
@@ -120,6 +176,18 @@ public class ProfileFragment extends Fragment {
                     contentPaddingBottom + bars.bottom + navClearance);
             return windowInsets;
         });
+    }
+
+    private void openEditProfile() {
+        if (currentUser == null) {
+            // 资料还没加载成功，此时编辑会覆盖掉服务端已有数据，直接拦下。
+            Toast.makeText(requireContext(), R.string.edit_profile_load_failed,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(requireContext(), EditProfileActivity.class);
+        intent.putExtra(EditProfileActivity.EXTRA_USER, currentUser);
+        editProfileLauncher.launch(intent);
     }
 
     private void loadCurrentUser() {
@@ -180,26 +248,88 @@ public class ProfileFragment extends Fragment {
         if (getContext() == null) {
             return;
         }
-        tvCurrentAvatar.setText(R.string.logo_text);
+        currentUser = null;
+        currentUserPresenceDot.setVisibility(View.GONE);
+        btnEditProfile.setEnabled(false);
+        btnEditProfile.setAlpha(0.5f);
+        tvCurrentAvatar.setText("");
+        tvCurrentAvatar.setVisibility(View.GONE);
         tvCurrentAvatar.setBackgroundTintList(ColorStateList.valueOf(
                 requireContext().getColor(R.color.avatar_default)));
+        if (ivCurrentAvatar != null) {
+            ivCurrentAvatar.setVisibility(View.GONE);
+        }
         tvCurrentName.setText(R.string.current_user_placeholder);
         tvCurrentRelation.setVisibility(View.GONE);
         tvCurrentGender.setVisibility(View.GONE);
         tvProfileStatus.setText(R.string.current_user_loading);
         tvProfileStatus.setVisibility(View.VISIBLE);
         resetInfoValues();
+        tvInfoIpLocation.setText(R.string.profile_value_placeholder);
+    }
+
+    private void loadIpLocation() {
+        if (!isAdded() || getContext() == null) {
+            return;
+        }
+        String token = SessionManager.getToken(requireContext());
+        if (TextUtils.isEmpty(token)) {
+            return;
+        }
+        ipLocationCall = ApiClient.getAuthApi(requireContext())
+                .getIpLocation("Bearer " + token);
+        ipLocationCall.enqueue(new Callback<ApiResponse<IpLocation>>() {
+            @Override
+            public void onResponse(@NonNull Call<ApiResponse<IpLocation>> call,
+                                   @NonNull Response<ApiResponse<IpLocation>> response) {
+                if (!isAdded() || getView() == null || call.isCanceled()) {
+                    return;
+                }
+                ApiResponse<IpLocation> body = response.body();
+                if (body != null && body.getCode() == 401) {
+                    MainActivity host = mainActivity();
+                    if (host != null) {
+                        host.handleSessionExpired();
+                    }
+                    return;
+                }
+                if (response.isSuccessful() && body != null && body.isSuccess()
+                        && body.getData() != null) {
+                    String location = body.getData().getDisplayName();
+                    tvInfoIpLocation.setText(TextUtils.isEmpty(location)
+                            ? getString(R.string.profile_value_empty) : location);
+                } else {
+                    tvInfoIpLocation.setText(R.string.profile_value_empty);
+                }
+            }
+
+            @Override
+            public void onFailure(@NonNull Call<ApiResponse<IpLocation>> call,
+                                  @NonNull Throwable t) {
+                if (!isAdded() || getView() == null || call.isCanceled()) {
+                    return;
+                }
+                tvInfoIpLocation.setText(R.string.profile_value_empty);
+            }
+        });
     }
 
     private void bindCurrentUser(User user) {
         if (getContext() == null) {
             return;
         }
+        currentUser = user;
+        updateCurrentUserOnlineDot();
+        btnEditProfile.setEnabled(true);
+        btnEditProfile.setAlpha(1f);
+
         String name = TextUtils.isEmpty(user.getName())
                 ? getString(R.string.user_unnamed)
                 : user.getName();
-        tvCurrentAvatar.setText(name.substring(0, 1));
         tvCurrentName.setText(name);
+        // “我的”页只展示数据库中的真实头像，不用姓名首字母替代头像。
+        AvatarBinder.bind(tvCurrentAvatar, ivCurrentAvatar, name, user.getAvatar(), false);
+
         tvCurrentRelation.setVisibility(View.VISIBLE);
         tvCurrentRelation.setText(TextUtils.isEmpty(user.getRelation())
                 ? getString(R.string.user_default_relation)
@@ -216,8 +346,10 @@ public class ProfileFragment extends Fragment {
         } else {
             colorRes = R.color.avatar_default;
         }
-        tvCurrentAvatar.setBackgroundTintList(
-                ColorStateList.valueOf(requireContext().getColor(colorRes)));
+        ColorStateList avatarColor = ColorStateList.valueOf(
+                requireContext().getColor(colorRes));
+        tvCurrentAvatar.setBackgroundTintList(avatarColor);
+        ivCurrentAvatar.setBackgroundTintList(avatarColor);
 
         String empty = getString(R.string.profile_value_empty);
         tvInfoPhone.setText(TextUtils.isEmpty(user.getPhone())
@@ -226,11 +358,33 @@ public class ProfileFragment extends Fragment {
         tvInfoGender.setText(genderText(user.getGender()));
         tvInfoBirth.setText(TextUtils.isEmpty(user.getBirthTime())
                 ? empty
-                : formatBirth(user.getBirthTime()));
+                : BirthTimeFormat.formatDisplay(user.getBirthTime()));
         tvInfoRemark.setText(TextUtils.isEmpty(user.getRemark())
                 ? empty
                 : user.getRemark());
         currentUserCard.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    public void onPresenceChanged(@NonNull Set<Long> onlineUserIds) {
+        this.onlineUserIds = onlineUserIds;
+        updateCurrentUserOnlineDot();
+    }
+
+    @Override
+    public void onUnauthorized() {
+        MainActivity host = mainActivity();
+        if (host != null) {
+            host.handleSessionExpired();
+        }
+    }
+
+    private void updateCurrentUserOnlineDot() {
+        if (currentUserPresenceDot == null || currentUser == null) {
+            return;
+        }
+        currentUserPresenceDot.setVisibility(
+                onlineUserIds.contains(currentUser.getId()) ? View.VISIBLE : View.GONE);
     }
 
     private void resetInfoValues() {
@@ -249,20 +403,6 @@ public class ProfileFragment extends Fragment {
             return getString(R.string.gender_female);
         }
         return getString(R.string.gender_unknown);
-    }
-
-    private static String formatBirth(String birthTime) {
-        SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.CHINA);
-        parser.setLenient(false);
-        try {
-            Date date = parser.parse(birthTime);
-            if (date != null) {
-                return new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(date);
-            }
-        } catch (ParseException ignored) {
-            // 解析失败时退化为原始字符串
-        }
-        return birthTime.length() >= 10 ? birthTime.substring(0, 10) : birthTime;
     }
 
     private void showCurrentUserError(String message) {

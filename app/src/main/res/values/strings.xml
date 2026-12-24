@@ -76,7 +76,7 @@
 
     <string name="server_config_hint">服务器地址</string>
     <string name="server_config_title">修改服务器地址</string>
-    <string name="server_config_message">真机调试请填电脑的局域网 IP，例如 http://192.168.1.10:8080/；模拟器可用 http://10.0.2.2:8080/。</string>
+    <string name="server_config_message">服务器地址可填写 http://IP:端口/，例如 http://172.20.10.2:8080/。</string>
     <string name="server_config_prefix">服务器：%1$s</string>
     <string name="server_config_invalid">地址格式不正确，请按 http://IP:端口/ 填写</string>
     <string name="server_config_saved">已保存：%1$s</string>
@@ -106,10 +106,35 @@
 
     <string name="profile_section_info">基本信息</string>
     <string name="profile_label_phone">手机号</string>
+    <string name="profile_label_ip_location">IP 属地</string>
     <string name="profile_label_gender">性别</string>
     <string name="profile_label_birth">生日</string>
     <string name="profile_label_remark">备注</string>
     <string name="profile_value_placeholder">—</string>
     <string name="profile_value_empty">未填写</string>
     <string name="profile_logout_button">退出登录</string>
+
+    <!-- 编辑资料 -->
+    <string name="action_edit_profile">编辑</string>
+    <string name="edit_profile_title">编辑资料</string>
+    <string name="edit_profile_subtitle">修改后会同步给所有家庭成员</string>
+    <string name="label_relation">家庭关系</string>
+    <string name="label_avatar">头像</string>
+    <string name="hint_relation">如父亲、母亲、儿子、女儿</string>
+    <string name="hint_remark">补充说明，选填</string>
+    <string name="choose_avatar">从相册选择图片</string>
+    <string name="clear_avatar">移除头像</string>
+    <string name="avatar_upload_failed">头像上传失败，请稍后重试</string>
+    <string name="birth_unset">未设置</string>
+    <string name="clear">清除</string>
+    <string name="action_save">保存</string>
+    <string name="saving">保存中…</string>
+    <string name="save_success">资料已更新</string>
+    <string name="save_failed">保存失败，请稍后重试</string>
+    <string name="save_failed_detail">保存失败：%1$s</string>
+    <string name="error_relation_too_long">家庭关系不能超过 20 个字符</string>
+    <string name="error_remark_too_long">备注不能超过 255 个字符</string>
+    <string name="edit_profile_loading">正在加载资料…</string>
+    <string name="edit_profile_load_failed">资料加载失败，请返回重试</string>
+    <string name="birth_picker_title">选择生日</string>
 </resources>

@@ -2,6 +2,8 @@ package com.example.joyhomeclient.ui;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -24,6 +26,7 @@ import com.example.joyhomeclient.MainActivity;
 import com.example.joyhomeclient.R;
 import com.example.joyhomeclient.adapter.UserAdapter;
 import com.example.joyhomeclient.data.PresenceManager;
+import com.example.joyhomeclient.data.ProfileEvents;
 import com.example.joyhomeclient.model.ApiResponse;
 import com.example.joyhomeclient.model.User;
 import com.example.joyhomeclient.network.ApiClient;
@@ -43,6 +46,7 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     private static final String TAG = "FamilyFragment";
     /** 底部悬浮导航栏（68dp + 20dp 悬浮间距 + 余量）占用的内容高度。 */
     private static final float NAV_CLEARANCE_DP = 104f;
+    private static final long LIST_REFRESH_INTERVAL_MS = 10_000L;
 
     private RecyclerView recyclerView;
     private ProgressBar progressBar;
@@ -54,10 +58,25 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     private UserAdapter adapter;
     private Call<ApiResponse<List<User>>> usersCall;
 
+    private final Handler refreshHandler = new Handler(Looper.getMainLooper());
+
+    private final Runnable refreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isAdded() || adapter == null) {
+                return;
+            }
+            loadUsers(true);
+            refreshHandler.postDelayed(this, LIST_REFRESH_INTERVAL_MS);
+        }
+    };
+
     private Set<Long> onlineUserIds = Collections.emptySet();
     private List<User> loadedUsers = Collections.emptyList();
     private boolean usersShown;
     private boolean presenceReady;
+    /** 上次已同步的资料版本号，用于判断是否需要重新拉取列表。 */
+    private int seenProfileVersion = ProfileEvents.version();
 
     @Nullable
     @Override
@@ -88,11 +107,25 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         }
         PresenceManager.get().setListener(this);
         PresenceManager.get().requestImmediateConnection(requireContext());
+        refreshHandler.removeCallbacks(refreshRunnable);
+        refreshHandler.postDelayed(refreshRunnable, LIST_REFRESH_INTERVAL_MS);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (adapter == null) {
+            return;
+        }
+        // 每次回到首页都从服务端刷新，及时反映数据库的增删改。
+        seenProfileVersion = ProfileEvents.version();
+        loadUsers(true);
     }
 
     @Override
     public void onStop() {
         PresenceManager.get().clearListener(this);
+        refreshHandler.removeCallbacks(refreshRunnable);
         super.onStop();
     }
 
@@ -103,6 +136,7 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
             usersCall.cancel();
             usersCall = null;
         }
+        refreshHandler.removeCallbacks(refreshRunnable);
         recyclerView.setAdapter(null);
         adapter = null;
         super.onDestroyView();
@@ -166,22 +200,36 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     }
 
     private void loadUsers() {
+        loadUsers(false);
+    }
+
+    /**
+     * @param silent true 时保留当前列表内容静默刷新（用于资料更新后回流），失败也不打断用户
+     */
+    private void loadUsers(boolean silent) {
         if (adapter == null) {
             return;
         }
-        showLoading();
+        if (!silent) {
+            showLoading();
+        }
         if (usersCall != null) {
             usersCall.cancel();
         }
-        usersCall = ApiClient.getUserApi(requireContext()).getUsers();
-        usersCall.enqueue(new Callback<ApiResponse<List<User>>>() {
+        Call<ApiResponse<List<User>>> request = ApiClient.getUserApi(requireContext()).getUsers();
+        usersCall = request;
+        request.enqueue(new Callback<ApiResponse<List<User>>>() {
             @Override
             public void onResponse(@NonNull Call<ApiResponse<List<User>>> call,
                                    @NonNull Response<ApiResponse<List<User>>> response) {
-                if (!isAdded() || adapter == null || getView() == null) {
+                if (call != usersCall || !isAdded() || adapter == null || getView() == null) {
                     return;
                 }
+                usersCall = null;
                 if (!response.isSuccessful() || response.body() == null) {
+                    if (silent) {
+                        return;
+                    }
                     showError(getString(R.string.error_http, response.code()));
                     return;
                 }
@@ -194,6 +242,9 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
                     return;
                 }
                 if (!body.isSuccess()) {
+                    if (silent) {
+                        return;
+                    }
                     showError(getString(R.string.error_api,
                             String.valueOf(body.getMessage()), body.getCode()));
                     return;
@@ -207,10 +258,15 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
             @Override
             public void onFailure(@NonNull Call<ApiResponse<List<User>>> call,
                                   @NonNull Throwable t) {
-                if (!isAdded() || adapter == null || getView() == null || call.isCanceled()) {
+                if (call != usersCall || !isAdded() || adapter == null || getView() == null
+                        || call.isCanceled()) {
                     return;
                 }
+                usersCall = null;
                 Log.e(TAG, "loadUsers failed", t);
+                if (silent) {
+                    return;
+                }
                 if (t instanceof IOException) {
                     showError(getString(R.string.error_network));
                 } else {

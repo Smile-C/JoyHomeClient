@@ -7,12 +7,14 @@ import okhttp3.HttpUrl;
 
 /**
  * 后端服务器地址配置。
- * 真机调试时填写开发电脑的局域网 IP（如 http://172.20.10.2:8080/），
- * 模拟器访问电脑本机则用 http://10.0.2.2:8080/。
+ * 默认使用局域网服务器地址；也可以在登录页中修改。
  */
 public final class ServerConfig {
 
     public static final String DEFAULT_BASE_URL = "http://172.20.10.2:8080/";
+
+    // 旧版本的公网地址，用于已安装旧版本的设备自动迁移到当前局域网服务。
+    private static final String LEGACY_DEFAULT_BASE_URL = "http://24.233.3.182:6606/";
 
     private static final String PREFS_NAME = "joyhome_server";
     private static final String KEY_BASE_URL = "base_url";
@@ -24,7 +26,10 @@ public final class ServerConfig {
         String url = context.getApplicationContext()
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_BASE_URL, null);
-        return TextUtils.isEmpty(url) ? DEFAULT_BASE_URL : url;
+        if (TextUtils.isEmpty(url) || LEGACY_DEFAULT_BASE_URL.equals(url)) {
+            return DEFAULT_BASE_URL;
+        }
+        return url;
     }
 
     public static void setBaseUrl(Context context, String baseUrl) {

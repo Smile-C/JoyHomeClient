@@ -2,6 +2,7 @@ package com.example.joyhomeclient.network;
 
 import com.example.joyhomeclient.model.ApiResponse;
 import com.example.joyhomeclient.model.LoginRequest;
+import com.example.joyhomeclient.model.IpLocation;
 import com.example.joyhomeclient.model.RegisterRequest;
 import com.example.joyhomeclient.model.User;
 
@@ -24,6 +25,10 @@ public interface AuthApi {
     /** 获取当前登录用户资料，authorization 形如 "Bearer <token>"。 */
     @GET("api/auth/me")
     Call<ApiResponse<User>> getCurrentUser(@Header("Authorization") String authorization);
+
+    /** 获取当前设备的 IP 属地。 */
+    @GET("api/auth/ip-location")
+    Call<ApiResponse<IpLocation>> getIpLocation(@Header("Authorization") String authorization);
 
     /** 退出登录：使当前账号所有已签发的 token 失效。 */
     @POST("api/auth/logout")

@@ -33,6 +33,7 @@ public final class ApiClient {
     private static Retrofit retrofit;
     private static UserApi userApi;
     private static AuthApi authApi;
+    private static PresenceApi presenceApi;
 
     private ApiClient() {
     }
@@ -48,6 +49,13 @@ public final class ApiClient {
         ensureRetrofit(context);
         synchronized (LOCK) {
             return authApi;
+        }
+    }
+
+    public static PresenceApi getPresenceApi(Context context) {
+        ensureRetrofit(context);
+        synchronized (LOCK) {
+            return presenceApi;
         }
     }
 
@@ -71,6 +79,7 @@ public final class ApiClient {
             cachedBaseUrl = baseUrl;
             userApi = built.create(UserApi.class);
             authApi = built.create(AuthApi.class);
+            presenceApi = built.create(PresenceApi.class);
         }
     }
 }

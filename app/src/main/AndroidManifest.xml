@@ -42,6 +42,13 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".EditProfileActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.JoyHomeClient"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="false"
             android:label="@string/app_name"

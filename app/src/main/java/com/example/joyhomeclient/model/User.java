@@ -1,9 +1,14 @@
 package com.example.joyhomeclient.model;
 
+import java.io.Serializable;
+
 /**
  * 与 /api/users 返回结果中的成员对象一一对应。
+ * 实现 Serializable 以便在编辑资料页与“我的”页之间通过 Intent 传递。
  */
-public class User {
+public class User implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private long id;
     private String name;

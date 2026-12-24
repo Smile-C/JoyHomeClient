@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -15,14 +16,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.joyhomeclient.R;
 import com.example.joyhomeclient.model.User;
+import com.example.joyhomeclient.util.AvatarBinder;
+import com.example.joyhomeclient.util.BirthTimeFormat;
 
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Date;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -39,6 +38,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
             return oldItem.getGender() == newItem.getGender()
                     && Objects.equals(oldItem.getName(), newItem.getName())
                     && Objects.equals(oldItem.getPhone(), newItem.getPhone())
+                    && Objects.equals(oldItem.getAvatar(), newItem.getAvatar())
                     && Objects.equals(oldItem.getRelation(), newItem.getRelation())
                     && Objects.equals(oldItem.getRemark(), newItem.getRemark())
                     && Objects.equals(oldItem.getBirthTime(), newItem.getBirthTime());
@@ -81,6 +81,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
     static class UserViewHolder extends RecyclerView.ViewHolder {
 
         private final TextView tvAvatar;
+        private final ImageView ivAvatar;
         private final TextView tvName;
         private final TextView tvRelation;
         private final TextView tvGender;
@@ -93,6 +94,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
         UserViewHolder(@NonNull View itemView) {
             super(itemView);
             tvAvatar = itemView.findViewById(R.id.tv_avatar);
+            ivAvatar = itemView.findViewById(R.id.iv_avatar);
             tvName = itemView.findViewById(R.id.tv_name);
             tvRelation = itemView.findViewById(R.id.tv_relation);
             tvGender = itemView.findViewById(R.id.tv_gender);
@@ -110,7 +112,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
                     ? context.getString(R.string.user_unnamed)
                     : user.getName();
             tvName.setText(name);
-            tvAvatar.setText(name.substring(0, 1));
+            AvatarBinder.bind(tvAvatar, ivAvatar, name, user.getAvatar());
 
             tvRelation.setText(TextUtils.isEmpty(user.getRelation())
                     ? context.getString(R.string.user_default_relation)
@@ -132,6 +134,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
             ColorStateList genderColor = ColorStateList.valueOf(context.getColor(genderColorRes));
             tvGender.setBackgroundTintList(genderColor);
             tvAvatar.setBackgroundTintList(genderColor);
+            ivAvatar.setBackgroundTintList(genderColor);
 
             tvPhone.setText(TextUtils.isEmpty(user.getPhone())
                     ? context.getString(R.string.phone_missing)
@@ -148,7 +151,8 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
                 tvBirth.setText(R.string.birth_unknown);
             } else {
                 tvBirth.setText(context.getString(
-                        R.string.birth_prefix, formatBirth(user.getBirthTime())));
+                        R.string.birth_prefix,
+                        BirthTimeFormat.formatDisplay(user.getBirthTime())));
             }
 
             if (TextUtils.isEmpty(user.getRemark())) {
@@ -158,19 +162,5 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
                 tvRemark.setText(context.getString(R.string.remark_prefix, user.getRemark()));
             }
         }
-    }
-
-    private static String formatBirth(String birthTime) {
-        SimpleDateFormat parser = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.CHINA);
-        parser.setLenient(false);
-        try {
-            Date date = parser.parse(birthTime);
-            if (date != null) {
-                return new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(date);
-            }
-        } catch (ParseException ignored) {
-            // 解析失败时退化为原始字符串
-        }
-        return birthTime.length() >= 10 ? birthTime.substring(0, 10) : birthTime;
     }
 }

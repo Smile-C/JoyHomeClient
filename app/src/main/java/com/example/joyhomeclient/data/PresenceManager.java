@@ -11,6 +11,8 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import com.example.joyhomeclient.model.ApiResponse;
+import com.example.joyhomeclient.model.PresenceRequest;
 import com.example.joyhomeclient.model.PresenceSnapshot;
 import com.example.joyhomeclient.network.ApiClient;
 import com.google.gson.Gson;
@@ -18,18 +20,21 @@ import com.google.gson.Gson;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 import okhttp3.HttpUrl;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import retrofit2.Call;
+import retrofit2.Callback;
 
 /**
  * 在线状态管理：App 在前台且已登录时保持 WebSocket 长连接。
  *
- * <p>连接建立即在线，连接关闭即离线；服务端在线集合变化后会立即推送，
- * 客户端每 2 秒发送一次 ping，服务端 4 秒收不到 ping 会判定异常断开。
+ * <p>连接建立即在线，连接关闭即离线；服务端在线集合变化后会立即推送。
+ * 客户端每 2 秒发送一次 ping，同时用 HTTP 心跳兜底，避免代理不支持 WebSocket 时状态为空。
  * 在线只表示 App 正在被使用，和 token 是否仍在有效期内无关。</p>
  */
 public final class PresenceManager {
@@ -55,6 +60,12 @@ public final class PresenceManager {
     /** 断线重连退避时间。 */
     private static final long[] RECONNECT_DELAYS_MS = {1_000L, 2_000L, 3_000L, 5_000L};
 
+    /** WebSocket 建连失败时的 HTTP 兜底心跳间隔。 */
+    private static final long HTTP_HEARTBEAT_INTERVAL_MS = 2_000L;
+
+    /** 短暂断线期间保留最近快照，超过该时间没有任何快照才清空。 */
+    private static final long SNAPSHOT_STALE_TIMEOUT_MS = 5_500L;
+
     private static final Gson GSON = new Gson();
 
     private static final PresenceManager INSTANCE = new PresenceManager();
@@ -67,9 +78,13 @@ public final class PresenceManager {
 
     private final Runnable backgroundRunnable = this::confirmBackground;
 
+    private final Runnable fallbackHeartbeatRunnable = this::sendFallbackHeartbeat;
+
+    private final Runnable staleSnapshotRunnable = this::clearStaleSnapshot;
+
     private Context appContext;
 
-    private Listener listener;
+    private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
     private Set<Long> onlineUserIds = Collections.emptySet();
 
@@ -88,6 +103,12 @@ public final class PresenceManager {
     private int reconnectAttempt;
 
     private boolean unauthorized;
+
+    private boolean socketOpen;
+
+    private Call<ApiResponse<PresenceSnapshot>> heartbeatCall;
+
+    private long lastSnapshotAt;
 
     private PresenceManager() {
     }
@@ -116,6 +137,7 @@ public final class PresenceManager {
                     foreground = true;
                     unauthorized = false;
                     reconnectAttempt = 0;
+                    startFallbackHeartbeat();
                     connect();
                 }
             }
@@ -148,17 +170,18 @@ public final class PresenceManager {
         });
     }
 
-    /** 页面注册回调；注册时会立即收到最近一次在线快照。 */
+    /** 页面注册回调；注册时立即收到当前缓存，断线时缓存为空。 */
     public void setListener(Listener newListener) {
-        listener = newListener;
-        if (newListener != null && hasSnapshot) {
-            newListener.onPresenceChanged(onlineUserIds);
+        if (newListener == null) {
+            return;
         }
+        listeners.add(newListener);
+        newListener.onPresenceChanged(onlineUserIds);
     }
 
     public void clearListener(Listener oldListener) {
-        if (listener == oldListener) {
-            listener = null;
+        if (oldListener != null) {
+            listeners.remove(oldListener);
         }
     }
 
@@ -173,6 +196,7 @@ public final class PresenceManager {
         // 重新登录后允许再次建连（之前可能因 401 停止过）。
         unauthorized = false;
         reconnectAttempt = 0;
+        startFallbackHeartbeat();
         connect();
     }
 
@@ -182,8 +206,11 @@ public final class PresenceManager {
             appContext = context.getApplicationContext();
         }
         handler.removeCallbacks(reconnectRunnable);
+        sendOfflineHttp();
+        stopFallbackHeartbeat();
         stopPing();
         disconnectSocket(true);
+        clearSnapshot();
         hasSnapshot = false;
         onlineUserIds = Collections.emptySet();
         reconnectAttempt = 0;
@@ -206,6 +233,7 @@ public final class PresenceManager {
         }
 
         connecting = true;
+        socketOpen = false;
         handler.removeCallbacks(reconnectRunnable);
         Request request = new Request.Builder()
                 .url(url)
@@ -237,6 +265,8 @@ public final class PresenceManager {
         connecting = false;
         reconnectAttempt = 0;
         unauthorized = false;
+        socketOpen = true;
+        Log.i(TAG, "presence socket connected: " + socket.request().url());
         startPing();
     }
 
@@ -260,7 +290,13 @@ public final class PresenceManager {
         }
         webSocket = null;
         connecting = false;
+        socketOpen = false;
         stopPing();
+        Log.w(TAG, "presence socket closed: code=" + socket.hashCode());
+        // Keep the last snapshot during a short reconnect so the UI does not
+        // flash to zero while the HTTP fallback is recovering the same state.
+        scheduleStaleSnapshotClear();
+        startFallbackHeartbeat();
         scheduleReconnect();
     }
 
@@ -270,17 +306,16 @@ public final class PresenceManager {
         }
         webSocket = null;
         connecting = false;
+        socketOpen = false;
         stopPing();
-        if (response != null && response.code() == 401) {
-            unauthorized = true;
-            hasSnapshot = false;
-            onlineUserIds = Collections.emptySet();
-            if (listener != null) {
-                listener.onUnauthorized();
-            }
+        int responseCode = response == null ? -1 : response.code();
+        Log.w(TAG, "presence socket failure: HTTP=" + responseCode, error);
+        if (responseCode == 401) {
+            handleUnauthorized();
             return;
         }
-        Log.w(TAG, "presence socket failed", error);
+        scheduleStaleSnapshotClear();
+        startFallbackHeartbeat();
         scheduleReconnect();
     }
 
@@ -289,16 +324,53 @@ public final class PresenceManager {
         if (snapshot.getOnlineUserIds() != null && !snapshot.getOnlineUserIds().isEmpty()) {
             updated = Collections.unmodifiableSet(new HashSet<>(snapshot.getOnlineUserIds()));
         }
+        // A foreground client is itself sending heartbeat, so a successful
+        // snapshot with no IDs is transient/inconsistent. Keep the last valid
+        // non-empty set instead of flashing the whole list to offline.
+        if (foreground && hasSnapshot && !onlineUserIds.isEmpty() && updated.isEmpty()) {
+            return;
+        }
         boolean changed = !hasSnapshot || !updated.equals(onlineUserIds);
         hasSnapshot = true;
+        lastSnapshotAt = System.currentTimeMillis();
+        handler.removeCallbacks(staleSnapshotRunnable);
         onlineUserIds = updated;
         if (changed) {
             notifyPresenceChanged();
         }
     }
 
+    private void scheduleStaleSnapshotClear() {
+        handler.removeCallbacks(staleSnapshotRunnable);
+        handler.postDelayed(staleSnapshotRunnable, SNAPSHOT_STALE_TIMEOUT_MS);
+    }
+
+    private void clearStaleSnapshot() {
+        if (!foreground) {
+            return;
+        }
+        long age = System.currentTimeMillis() - lastSnapshotAt;
+        if (lastSnapshotAt == 0L || age >= SNAPSHOT_STALE_TIMEOUT_MS) {
+            clearSnapshot();
+        } else {
+            handler.postDelayed(staleSnapshotRunnable,
+                    SNAPSHOT_STALE_TIMEOUT_MS - age);
+        }
+    }
+
+    private void clearSnapshot() {
+        handler.removeCallbacks(staleSnapshotRunnable);
+        boolean changed = hasSnapshot || !onlineUserIds.isEmpty();
+        hasSnapshot = false;
+        lastSnapshotAt = 0L;
+        onlineUserIds = Collections.emptySet();
+        if (changed) {
+            notifyPresenceChanged();
+        }
+    }
+
     private void notifyPresenceChanged() {
-        if (listener != null) {
+        for (Listener listener : listeners) {
             listener.onPresenceChanged(onlineUserIds);
         }
     }
@@ -342,8 +414,102 @@ public final class PresenceManager {
         }
         foreground = false;
         handler.removeCallbacks(reconnectRunnable);
+        sendOfflineHttp();
+        stopFallbackHeartbeat();
         stopPing();
         disconnectSocket(true);
+        clearSnapshot();
+    }
+
+    private void startFallbackHeartbeat() {
+        handler.removeCallbacks(fallbackHeartbeatRunnable);
+        handler.post(fallbackHeartbeatRunnable);
+    }
+
+    private void stopFallbackHeartbeat() {
+        handler.removeCallbacks(fallbackHeartbeatRunnable);
+        Call<ApiResponse<PresenceSnapshot>> call = heartbeatCall;
+        heartbeatCall = null;
+        if (call != null) {
+            call.cancel();
+        }
+    }
+
+    private void sendFallbackHeartbeat() {
+        if (!foreground || unauthorized || appContext == null) {
+            return;
+        }
+        String token = SessionManager.getToken(appContext);
+        if (TextUtils.isEmpty(token)) {
+            return;
+        }
+        if (heartbeatCall == null) {
+            String authorization = "Bearer " + token;
+            Call<ApiResponse<PresenceSnapshot>> call = ApiClient.getPresenceApi(appContext)
+                    .heartbeat(authorization, new PresenceRequest(DeviceId.get(appContext)));
+            heartbeatCall = call;
+            call.enqueue(new Callback<ApiResponse<PresenceSnapshot>>() {
+                @Override
+                public void onResponse(@NonNull Call<ApiResponse<PresenceSnapshot>> callback,
+                                       @NonNull retrofit2.Response<ApiResponse<PresenceSnapshot>> response) {
+                    if (callback != heartbeatCall || !foreground) {
+                        return;
+                    }
+                    heartbeatCall = null;
+                    ApiResponse<PresenceSnapshot> body = response.body();
+                    if (body != null && body.isSuccess() && body.getData() != null) {
+                        handleSnapshot(body.getData());
+                    } else if (body != null && body.getCode() == 401) {
+                        handleUnauthorized();
+                    }
+                }
+
+                @Override
+                public void onFailure(@NonNull Call<ApiResponse<PresenceSnapshot>> callback,
+                                      @NonNull Throwable t) {
+                    if (callback == heartbeatCall) {
+                        heartbeatCall = null;
+                        Log.w(TAG, "presence HTTP heartbeat failed", t);
+                    }
+                }
+            });
+        }
+        handler.postDelayed(fallbackHeartbeatRunnable, HTTP_HEARTBEAT_INTERVAL_MS);
+    }
+
+    private void sendOfflineHttp() {
+        if (appContext == null) {
+            return;
+        }
+        String token = SessionManager.getToken(appContext);
+        if (TextUtils.isEmpty(token)) {
+            return;
+        }
+        ApiClient.getPresenceApi(appContext).offline(
+                "Bearer " + token,
+                new PresenceRequest(DeviceId.get(appContext))).enqueue(
+                new Callback<ApiResponse<Void>>() {
+                    @Override
+                    public void onResponse(@NonNull Call<ApiResponse<Void>> call,
+                                           @NonNull retrofit2.Response<ApiResponse<Void>> response) {
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<ApiResponse<Void>> call,
+                                          @NonNull Throwable t) {
+                        Log.w(TAG, "presence HTTP offline failed", t);
+                    }
+                });
+    }
+
+    private void handleUnauthorized() {
+        unauthorized = true;
+        socketOpen = false;
+        stopFallbackHeartbeat();
+        clearSnapshot();
+        for (Listener listener : listeners) {
+            listener.onUnauthorized();
+        }
     }
 
     private void disconnectSocket(boolean sendOffline) {

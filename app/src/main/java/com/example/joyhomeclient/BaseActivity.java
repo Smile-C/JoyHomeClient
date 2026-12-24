@@ -1,11 +1,11 @@
 package com.example.joyhomeclient;
 
-import android.app.Activity;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 
+import androidx.activity.ComponentActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -15,7 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 /**
  * 页面基类：内容延伸到系统栏后面，系统栏图标随机应用昼夜模式切换明暗。
  */
-public abstract class BaseActivity extends Activity {
+public abstract class BaseActivity extends ComponentActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
