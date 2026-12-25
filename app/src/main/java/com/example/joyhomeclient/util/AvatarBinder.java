@@ -32,7 +32,7 @@ public final class AvatarBinder {
         bind(letterView, imageView, name, avatarUrl, true);
     }
 
-    /** 绑定头像；profile 页可关闭姓名首字回退，避免把首字母当成头像展示。 */
+    /** 绑定头像；showInitialFallback=false 时可隐藏无头像时的姓名首字回退。 */
     public static void bind(@NonNull final TextView letterView, @NonNull final ImageView imageView,
                             @Nullable String name, @Nullable String avatarUrl,
                             boolean showInitialFallback) {

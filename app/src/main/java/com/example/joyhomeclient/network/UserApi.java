@@ -19,7 +19,7 @@ import retrofit2.http.PUT;
 public interface UserApi {
 
     @GET("api/users")
-    Call<ApiResponse<List<User>>> getUsers();
+    Call<ApiResponse<List<User>>> getUsers(@Header("Authorization") String authorization);
 
     /** 修改当前登录成员资料（整体覆盖），authorization 形如 "Bearer <token>"。 */
     @PUT("api/users/me")

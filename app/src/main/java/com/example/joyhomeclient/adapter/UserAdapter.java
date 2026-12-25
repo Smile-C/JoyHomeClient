@@ -10,6 +10,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -26,6 +27,10 @@ import java.util.Objects;
 import java.util.Set;
 
 public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
+
+    public interface OnUserClickListener {
+        void onUserClick(@NonNull User user);
+    }
 
     private static final DiffUtil.ItemCallback<User> DIFF_CALLBACK = new DiffUtil.ItemCallback<User>() {
         @Override
@@ -46,9 +51,14 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
     };
 
     private Set<Long> onlineUserIds = Collections.emptySet();
+    private OnUserClickListener onUserClickListener;
 
     public UserAdapter() {
         super(DIFF_CALLBACK);
+    }
+
+    public void setOnUserClickListener(@Nullable OnUserClickListener listener) {
+        onUserClickListener = listener;
     }
 
     /** 刷新在线成员集合，已显示的列表项会重新绑定在线状态。 */
@@ -75,7 +85,7 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
 
     @Override
     public void onBindViewHolder(@NonNull UserViewHolder holder, int position) {
-        holder.bind(getItem(position), onlineUserIds);
+        holder.bind(getItem(position), onlineUserIds, onUserClickListener);
     }
 
     static class UserViewHolder extends RecyclerView.ViewHolder {
@@ -105,8 +115,12 @@ public class UserAdapter extends ListAdapter<User, UserAdapter.UserViewHolder> {
             tvPresence = itemView.findViewById(R.id.tv_presence);
         }
 
-        void bind(User user, Set<Long> onlineUserIds) {
+        void bind(User user, Set<Long> onlineUserIds,
+                  @Nullable OnUserClickListener onUserClickListener) {
             Context context = itemView.getContext();
+
+            itemView.setOnClickListener(onUserClickListener == null
+                    ? null : view -> onUserClickListener.onUserClick(user));
 
             String name = TextUtils.isEmpty(user.getName())
                     ? context.getString(R.string.user_unnamed)

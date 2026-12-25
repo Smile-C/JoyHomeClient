@@ -15,6 +15,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import com.example.joyhomeclient.data.ServerConfig;
+import com.example.joyhomeclient.data.ProfileCache;
 import com.example.joyhomeclient.data.SessionManager;
 import com.example.joyhomeclient.model.ApiResponse;
 import com.example.joyhomeclient.model.LoginRequest;
@@ -104,6 +105,7 @@ public class LoginActivity extends BaseActivity {
                     String token = body.getData();
                     if (!TextUtils.isEmpty(token)) {
                         SessionManager.saveToken(LoginActivity.this, token);
+                        ProfileCache.setActivePhone(LoginActivity.this, phone);
                         startActivity(new Intent(LoginActivity.this, MainActivity.class));
                         finish();
                         return;

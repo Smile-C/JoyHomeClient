@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 
 import com.example.joyhomeclient.model.ApiResponse;
 import com.example.joyhomeclient.model.RegisterRequest;
+import com.example.joyhomeclient.data.ProfileCache;
 import com.example.joyhomeclient.network.ApiClient;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ public class RegisterActivity extends BaseActivity {
     private EditText etPhone;
     private EditText etPassword;
     private EditText etConfirmPassword;
+    private EditText etInviteCode;
     private RadioGroup rgGender;
     private Button btnRegister;
     private Call<ApiResponse<Void>> registerCall;
@@ -43,6 +45,7 @@ public class RegisterActivity extends BaseActivity {
         etPhone = findViewById(R.id.et_phone);
         etPassword = findViewById(R.id.et_password);
         etConfirmPassword = findViewById(R.id.et_confirm_password);
+        etInviteCode = findViewById(R.id.et_invite_code);
         rgGender = findViewById(R.id.rg_gender);
         btnRegister = findViewById(R.id.btn_register);
 
@@ -66,6 +69,7 @@ public class RegisterActivity extends BaseActivity {
         String phone = etPhone.getText().toString().trim();
         String password = etPassword.getText().toString();
         String confirmPassword = etConfirmPassword.getText().toString();
+        String inviteCode = etInviteCode.getText().toString().trim().toUpperCase(java.util.Locale.ROOT);
 
         etName.setError(null);
         etPhone.setError(null);
@@ -105,13 +109,14 @@ public class RegisterActivity extends BaseActivity {
         }
         int gender = checkedGenderId == R.id.rb_male ? 1 : 2;
 
-        register(name, gender, phone, password);
+        register(name, gender, phone, password, inviteCode);
     }
 
-    private void register(String name, int gender, String phone, String password) {
+    private void register(String name, int gender, String phone, String password, String inviteCode) {
         setLoading(true);
         registerCall = ApiClient.getAuthApi(this).register(
-                new RegisterRequest(name, gender, phone, password));
+                new RegisterRequest(name, gender, phone, password, TextUtils.isEmpty(inviteCode)
+                        ? null : inviteCode));
         registerCall.enqueue(new Callback<ApiResponse<Void>>() {
             @Override
             public void onResponse(@NonNull Call<ApiResponse<Void>> call,
@@ -123,6 +128,7 @@ public class RegisterActivity extends BaseActivity {
 
                 ApiResponse<Void> body = response.body();
                 if (response.isSuccessful() && body != null && body.isSuccess()) {
+                    ProfileCache.saveDraft(RegisterActivity.this, name, gender, phone);
                     Toast.makeText(RegisterActivity.this,
                             R.string.register_success, Toast.LENGTH_SHORT).show();
                     finish();

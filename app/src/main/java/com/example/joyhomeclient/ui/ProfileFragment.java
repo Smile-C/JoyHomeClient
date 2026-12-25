@@ -27,6 +27,7 @@ import com.example.joyhomeclient.EditProfileActivity;
 import com.example.joyhomeclient.MainActivity;
 import com.example.joyhomeclient.R;
 import com.example.joyhomeclient.data.PresenceManager;
+import com.example.joyhomeclient.data.ProfileCache;
 import com.example.joyhomeclient.data.SessionManager;
 import com.example.joyhomeclient.model.ApiResponse;
 import com.example.joyhomeclient.model.IpLocation;
@@ -82,6 +83,7 @@ public class ProfileFragment extends Fragment implements PresenceManager.Listene
                 User updated = IntentCompat.getSerializableExtra(result.getData(),
                         EditProfileActivity.EXTRA_UPDATED_USER, User.class);
                 if (updated != null && getContext() != null) {
+                    ProfileCache.save(requireContext(), updated);
                     bindCurrentUser(updated);
                     // 再从服务端读取一次，确保页面展示的是数据库最终保存的头像地址。
                     loadCurrentUser();
@@ -101,6 +103,12 @@ public class ProfileFragment extends Fragment implements PresenceManager.Listene
         bindViews(view);
         applyInsets(view);
         showCurrentUserPlaceholder();
+        User cachedUser = ProfileCache.load(requireContext());
+        if (cachedUser != null) {
+            bindCurrentUser(cachedUser);
+            tvProfileStatus.setText(R.string.current_user_syncing);
+            tvProfileStatus.setVisibility(View.VISIBLE);
+        }
         loadCurrentUser();
         loadIpLocation();
     }
@@ -228,6 +236,7 @@ public class ProfileFragment extends Fragment implements PresenceManager.Listene
                             : getString(R.string.error_current_user_detail, body.getMessage()));
                     return;
                 }
+                ProfileCache.save(requireContext(), body.getData());
                 bindCurrentUser(body.getData());
             }
 
@@ -323,12 +332,13 @@ public class ProfileFragment extends Fragment implements PresenceManager.Listene
         btnEditProfile.setEnabled(true);
         btnEditProfile.setAlpha(1f);
 
-        String name = TextUtils.isEmpty(user.getName())
+        String rawName = user.getName() == null ? "" : user.getName().trim();
+        String name = TextUtils.isEmpty(rawName)
                 ? getString(R.string.user_unnamed)
-                : user.getName();
+                : rawName;
         tvCurrentName.setText(name);
-        // “我的”页只展示数据库中的真实头像，不用姓名首字母替代头像。
-        AvatarBinder.bind(tvCurrentAvatar, ivCurrentAvatar, name, user.getAvatar(), false);
+        // 没有头像时显示姓名首字，找不到姓名时保留性别对应的纯色背景。
+        AvatarBinder.bind(tvCurrentAvatar, ivCurrentAvatar, rawName, user.getAvatar(), true);
 
         tvCurrentRelation.setVisibility(View.VISIBLE);
         tvCurrentRelation.setText(TextUtils.isEmpty(user.getRelation())

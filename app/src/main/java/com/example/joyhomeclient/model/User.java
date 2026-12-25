@@ -21,6 +21,14 @@ public class User implements Serializable {
     private String createTime;
     private String updateTime;
 
+    public static User createCached(String name, int gender, String phone) {
+        User user = new User();
+        user.name = name;
+        user.gender = gender;
+        user.phone = phone;
+        return user;
+    }
+
     public long getId() {
         return id;
     }

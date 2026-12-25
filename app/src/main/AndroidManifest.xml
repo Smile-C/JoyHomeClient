@@ -49,6 +49,13 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".MemberDetailActivity"
+            android:exported="false"
+            android:label="@string/member_detail_title"
+            android:theme="@style/Theme.JoyHomeClient"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="false"
             android:label="@string/app_name"

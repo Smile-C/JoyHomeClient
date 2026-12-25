@@ -16,7 +16,7 @@ import androidx.annotation.Nullable;
 import com.example.joyhomeclient.R;
 
 /**
- * 三页点击 / 拖动式液态玻璃导航栏，胶囊指示器按页面索引定位。
+ * 四页点击 / 拖动式液态玻璃导航栏，胶囊指示器按页面索引定位。
  *
  * <p>拖动时胶囊跟随手指移动并放大，经过相邻标签时触发轻微触觉反馈；
  * 松手后回弹到目标标签并恢复原始尺寸。</p>
@@ -27,10 +27,11 @@ public class GlassNavigationBar extends FrameLayout {
         void onTabSelectedByDrag(int page);
     }
 
-    private static final int TAB_COUNT = 3;
+    private static final int TAB_COUNT = 4;
     private static final int[] TAB_IDS = {
             R.id.nav_family,
             R.id.nav_ledger,
+            R.id.nav_genealogy,
             R.id.nav_profile
     };
     private static final float DRAG_SCALE = 1.40f;
@@ -177,7 +178,7 @@ public class GlassNavigationBar extends FrameLayout {
         }
     }
 
-    /** 跟随 ViewPager 的实时滚动进度移动，页面索引为 0–2。 */
+    /** 跟随 ViewPager 的实时滚动进度移动，页面索引为 0–3。 */
     public void setScrollProgress(float progress) {
         if (indicator == null) {
             indicator = findViewWithTag("glass_nav_indicator");

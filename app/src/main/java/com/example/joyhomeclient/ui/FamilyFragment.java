@@ -1,6 +1,11 @@
 package com.example.joyhomeclient.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,8 +15,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -23,11 +30,14 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.joyhomeclient.MainActivity;
+import com.example.joyhomeclient.MemberDetailActivity;
 import com.example.joyhomeclient.R;
 import com.example.joyhomeclient.adapter.UserAdapter;
 import com.example.joyhomeclient.data.PresenceManager;
 import com.example.joyhomeclient.data.ProfileEvents;
 import com.example.joyhomeclient.model.ApiResponse;
+import com.example.joyhomeclient.model.CreateInvitationRequest;
+import com.example.joyhomeclient.model.FamilyInvitation;
 import com.example.joyhomeclient.model.User;
 import com.example.joyhomeclient.network.ApiClient;
 
@@ -47,6 +57,10 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     /** 底部悬浮导航栏（68dp + 20dp 悬浮间距 + 余量）占用的内容高度。 */
     private static final float NAV_CLEARANCE_DP = 104f;
     private static final long LIST_REFRESH_INTERVAL_MS = 10_000L;
+    private static final String[] RELATIONS = {
+            "父亲", "母亲", "儿子", "女儿", "妻子", "丈夫",
+            "哥哥", "姐姐", "弟弟", "妹妹", "其他亲属"
+    };
 
     private RecyclerView recyclerView;
     private ProgressBar progressBar;
@@ -54,9 +68,14 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     private TextView tvError;
     private TextView tvSubtitle;
     private Button btnRetry;
+    private Button btnInvite;
+    private Button btnJoin;
 
     private UserAdapter adapter;
     private Call<ApiResponse<List<User>>> usersCall;
+    private Call<ApiResponse<FamilyInvitation>> invitationCall;
+    private Call<ApiResponse<List<FamilyInvitation>>> pendingCall;
+    private boolean pendingChecked;
 
     private final Handler refreshHandler = new Handler(Looper.getMainLooper());
 
@@ -75,6 +94,7 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
     private List<User> loadedUsers = Collections.emptyList();
     private boolean usersShown;
     private boolean presenceReady;
+    private boolean hasLoadedUsers;
     /** 上次已同步的资料版本号，用于判断是否需要重新拉取列表。 */
     private int seenProfileVersion = ProfileEvents.version();
 
@@ -92,10 +112,13 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         applyInsets(view);
 
         adapter = new UserAdapter();
+        adapter.setOnUserClickListener(this::openMemberDetail);
         recyclerView.setLayoutManager(new LinearLayoutManager(requireContext()));
         recyclerView.setAdapter(adapter);
 
         btnRetry.setOnClickListener(v -> loadUsers());
+        btnInvite.setOnClickListener(v -> chooseRelationAndInvite());
+        btnJoin.setOnClickListener(v -> showJoinDialog());
         loadUsers();
     }
 
@@ -117,9 +140,13 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         if (adapter == null) {
             return;
         }
-        // 每次回到首页都从服务端刷新，及时反映数据库的增删改。
-        seenProfileVersion = ProfileEvents.version();
-        loadUsers(true);
+        // 首次显示时 onViewCreated 已经发起请求，避免 onResume 再发起一次重复请求。
+        // 资料编辑成功后，版本变化才触发静默刷新。
+        int currentVersion = ProfileEvents.version();
+        if (hasLoadedUsers && currentVersion != seenProfileVersion) {
+            seenProfileVersion = currentVersion;
+            loadUsers(true);
+        }
     }
 
     @Override
@@ -136,6 +163,8 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
             usersCall.cancel();
             usersCall = null;
         }
+        if (invitationCall != null) invitationCall.cancel();
+        if (pendingCall != null) pendingCall.cancel();
         refreshHandler.removeCallbacks(refreshRunnable);
         recyclerView.setAdapter(null);
         adapter = null;
@@ -168,9 +197,19 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         tvError = view.findViewById(R.id.tv_error);
         tvSubtitle = view.findViewById(R.id.tv_subtitle);
         btnRetry = view.findViewById(R.id.btn_retry);
+        btnInvite = view.findViewById(R.id.btn_invite_member);
+        btnJoin = view.findViewById(R.id.btn_join_family);
     }
 
-    /** 顶部让出状态栏给蓝色头部背景，列表底部为悬浮导航栏留出滚动空间。 */
+    private void openMemberDetail(@NonNull User user) {
+        if (!isAdded()) return;
+        Intent intent = new Intent(requireContext(), MemberDetailActivity.class);
+        intent.putExtra(MemberDetailActivity.EXTRA_USER, user);
+        intent.putExtra(MemberDetailActivity.EXTRA_ONLINE, onlineUserIds.contains(user.getId()));
+        startActivity(intent);
+    }
+
+    /** 顶部避开状态栏，列表底部为悬浮导航栏留出滚动空间。 */
     private void applyInsets(@NonNull View root) {
         final View header = root.findViewById(R.id.header);
         final int headerPaddingTop = header.getPaddingTop();
@@ -216,7 +255,8 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         if (usersCall != null) {
             usersCall.cancel();
         }
-        Call<ApiResponse<List<User>>> request = ApiClient.getUserApi(requireContext()).getUsers();
+        Call<ApiResponse<List<User>>> request = ApiClient.getUserApi(requireContext()).getUsers(
+                "Bearer " + com.example.joyhomeclient.data.SessionManager.getToken(requireContext()));
         usersCall = request;
         request.enqueue(new Callback<ApiResponse<List<User>>>() {
             @Override
@@ -252,7 +292,10 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
                 List<User> users = body.getData() == null
                         ? Collections.emptyList()
                         : body.getData();
+                hasLoadedUsers = true;
+                seenProfileVersion = ProfileEvents.version();
                 showUsers(users);
+                loadPendingInvitations();
             }
 
             @Override
@@ -281,6 +324,8 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         progressBar.setVisibility(View.VISIBLE);
         recyclerView.setVisibility(View.GONE);
         errorContainer.setVisibility(View.GONE);
+        btnInvite.setEnabled(false);
+        btnJoin.setEnabled(false);
         tvSubtitle.setText(R.string.loading_members);
     }
 
@@ -293,6 +338,8 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
             btnRetry.setVisibility(View.VISIBLE);
             tvError.setText(R.string.empty_members);
             tvSubtitle.setText(R.string.empty_subtitle);
+            btnInvite.setEnabled(true);
+            btnJoin.setEnabled(true);
             return;
         }
         loadedUsers = users;
@@ -300,6 +347,8 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         adapter.submitList(users);
         recyclerView.setVisibility(View.VISIBLE);
         errorContainer.setVisibility(View.GONE);
+        btnInvite.setEnabled(true);
+        btnJoin.setEnabled(true);
         updateSubtitle();
     }
 
@@ -311,6 +360,165 @@ public class FamilyFragment extends Fragment implements PresenceManager.Listener
         btnRetry.setVisibility(View.VISIBLE);
         tvError.setText(message);
         tvSubtitle.setText(R.string.load_failed_short);
+        btnInvite.setEnabled(true);
+        btnJoin.setEnabled(true);
+    }
+
+    private void loadPendingInvitations() {
+        if (!isAdded() || pendingChecked || pendingCall != null) return;
+        pendingCall = ApiClient.getFamilyApi(requireContext()).getPendingInvitations(
+                "Bearer " + com.example.joyhomeclient.data.SessionManager.getToken(requireContext()));
+        pendingCall.enqueue(new Callback<ApiResponse<List<FamilyInvitation>>>() {
+            @Override
+            public void onResponse(@NonNull Call<ApiResponse<List<FamilyInvitation>>> call,
+                                   @NonNull Response<ApiResponse<List<FamilyInvitation>>> response) {
+                if (!isAdded() || call != pendingCall) return;
+                pendingCall = null;
+                pendingChecked = true;
+                ApiResponse<List<FamilyInvitation>> body = response.body();
+                if (!response.isSuccessful() || body == null || !body.isSuccess()
+                        || body.getData() == null || body.getData().isEmpty()) return;
+                showPendingInvitation(body.getData().get(0));
+            }
+
+            @Override
+            public void onFailure(@NonNull Call<ApiResponse<List<FamilyInvitation>>> call,
+                                  @NonNull Throwable t) {
+                if (call == pendingCall) pendingCall = null;
+            }
+        });
+    }
+
+    private void showPendingInvitation(@NonNull FamilyInvitation invitation) {
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.pending_invite_title)
+                .setMessage(getString(R.string.pending_invite_message,
+                        invitation.getInviterName(), invitation.getFamilyName(),
+                        invitation.getRelation()))
+                .setNegativeButton(R.string.pending_invite_later, null)
+                .setPositiveButton(R.string.pending_invite_accept,
+                        (dialog, which) -> acceptInvitation(invitation.getCode()))
+                .show();
+    }
+
+    private void chooseRelationAndInvite() {
+        if (!isAdded()) return;
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.invite_relation_title)
+                .setItems(RELATIONS, (dialog, which) -> createInvitation(RELATIONS[which]))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void createInvitation(String relation) {
+        if (invitationCall != null || !isAdded()) return;
+        btnInvite.setEnabled(false);
+        btnJoin.setEnabled(false);
+        invitationCall = ApiClient.getFamilyApi(requireContext()).createInvitation(
+                "Bearer " + com.example.joyhomeclient.data.SessionManager.getToken(requireContext()),
+                new CreateInvitationRequest(relation));
+        invitationCall.enqueue(new Callback<ApiResponse<FamilyInvitation>>() {
+            @Override
+            public void onResponse(@NonNull Call<ApiResponse<FamilyInvitation>> call,
+                                   @NonNull Response<ApiResponse<FamilyInvitation>> response) {
+                if (!isAdded() || call != invitationCall) return;
+                invitationCall = null;
+                btnInvite.setEnabled(true);
+                btnJoin.setEnabled(true);
+                ApiResponse<FamilyInvitation> body = response.body();
+                if (!response.isSuccessful() || body == null || !body.isSuccess()
+                        || body.getData() == null) {
+                    Toast.makeText(requireContext(), body == null
+                            ? getString(R.string.error_http, response.code()) : body.getMessage(),
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                showInvitation(body.getData());
+            }
+
+            @Override
+            public void onFailure(@NonNull Call<ApiResponse<FamilyInvitation>> call,
+                                  @NonNull Throwable t) {
+                if (!isAdded() || call != invitationCall || call.isCanceled()) return;
+                invitationCall = null;
+                btnInvite.setEnabled(true);
+                btnJoin.setEnabled(true);
+                Toast.makeText(requireContext(), R.string.error_network, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showInvitation(@NonNull FamilyInvitation invitation) {
+        String code = invitation.getCode();
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.invite_created_title)
+                .setMessage(getString(R.string.invite_created_message,
+                        invitation.getRelation(), code == null ? "" : code))
+                .setNegativeButton(R.string.close, null)
+                .setPositiveButton(R.string.copy_invite_code, (dialog, which) -> {
+                    ClipboardManager clipboard = (ClipboardManager) requireContext()
+                            .getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("JoyHome邀请码", code));
+                        Toast.makeText(requireContext(), R.string.invite_code_copied,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+    }
+
+    private void showJoinDialog() {
+        EditText input = new EditText(requireContext());
+        input.setSingleLine(true);
+        input.setHint(R.string.hint_invite_code);
+        input.setPadding(24, 8, 24, 8);
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.join_family)
+                .setMessage(R.string.join_family_message)
+                .setView(input)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.join, (dialog, which) -> acceptInvitation(
+                        input.getText().toString().trim().toUpperCase(java.util.Locale.ROOT)))
+                .show();
+    }
+
+    private void acceptInvitation(String code) {
+        if (TextUtils.isEmpty(code) || !isAdded()) {
+            Toast.makeText(requireContext(), R.string.hint_invite_code, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        btnInvite.setEnabled(false);
+        btnJoin.setEnabled(false);
+        ApiClient.getFamilyApi(requireContext()).acceptInvitation(
+                "Bearer " + com.example.joyhomeclient.data.SessionManager.getToken(requireContext()), code)
+                .enqueue(new Callback<ApiResponse<Void>>() {
+                    @Override
+                    public void onResponse(@NonNull Call<ApiResponse<Void>> call,
+                                           @NonNull Response<ApiResponse<Void>> response) {
+                        if (!isAdded()) return;
+                        btnInvite.setEnabled(true);
+                        btnJoin.setEnabled(true);
+                        ApiResponse<Void> body = response.body();
+                        if (response.isSuccessful() && body != null && body.isSuccess()) {
+                            pendingChecked = true;
+                            Toast.makeText(requireContext(), R.string.join_family_success,
+                                    Toast.LENGTH_SHORT).show();
+                            loadUsers();
+                        } else {
+                            Toast.makeText(requireContext(), body == null
+                                    ? getString(R.string.error_http, response.code()) : body.getMessage(),
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(@NonNull Call<ApiResponse<Void>> call, @NonNull Throwable t) {
+                        if (!isAdded() || call.isCanceled()) return;
+                        btnInvite.setEnabled(true);
+                        btnJoin.setEnabled(true);
+                        Toast.makeText(requireContext(), R.string.error_network,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     /** 成员数 + 在线人数；在线快照未到达前只显示成员数，避免出现“0 人在线”。 */

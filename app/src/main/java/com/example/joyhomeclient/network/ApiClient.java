@@ -34,6 +34,7 @@ public final class ApiClient {
     private static UserApi userApi;
     private static AuthApi authApi;
     private static PresenceApi presenceApi;
+    private static FamilyApi familyApi;
 
     private ApiClient() {
     }
@@ -59,6 +60,13 @@ public final class ApiClient {
         }
     }
 
+    public static FamilyApi getFamilyApi(Context context) {
+        ensureRetrofit(context);
+        synchronized (LOCK) {
+            return familyApi;
+        }
+    }
+
     public static OkHttpClient getWebSocketClient() {
         return WEB_SOCKET_CLIENT;
     }
@@ -80,6 +88,7 @@ public final class ApiClient {
             userApi = built.create(UserApi.class);
             authApi = built.create(AuthApi.class);
             presenceApi = built.create(PresenceApi.class);
+            familyApi = built.create(FamilyApi.class);
         }
     }
 }

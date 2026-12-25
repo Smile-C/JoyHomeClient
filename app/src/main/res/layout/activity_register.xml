@@ -149,6 +149,19 @@
                     android:imeOptions="actionDone"
                     android:inputType="textPassword" />
 
+                <TextView
+                    style="@style/Widget.JoyHome.FieldLabel"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/label_invite_code" />
+
+                <EditText
+                    android:id="@+id/et_invite_code"
+                    style="@style/Widget.JoyHome.EditText"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/hint_invite_code"
+                    android:inputType="textCapCharacters"
+                    android:maxLength="16" />
+
                 <Button
                     android:id="@+id/btn_register"
                     style="@style/Widget.JoyHome.Button"

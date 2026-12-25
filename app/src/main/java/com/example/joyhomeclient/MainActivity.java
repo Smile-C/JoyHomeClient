@@ -32,6 +32,7 @@ import com.example.joyhomeclient.network.ApiClient;
 import com.example.joyhomeclient.ui.FamilyFragment;
 import com.example.joyhomeclient.ui.GlassNavigationBar;
 import com.example.joyhomeclient.ui.LedgerFragment;
+import com.example.joyhomeclient.ui.GenealogyFragment;
 import com.example.joyhomeclient.ui.ProfileFragment;
 
 import retrofit2.Call;
@@ -39,23 +40,25 @@ import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
- * 单 Activity 宿主：在家庭、记账、我的三个 Fragment 间切换，
+ * 单 Activity 宿主：在家庭、记账、族谱、我的四个 Fragment 间切换，
  * 底部为带液态玻璃胶囊指示器的悬浮导航栏。
  */
 public class MainActivity extends FragmentActivity {
 
     private static final String TAG = "MainActivity";
     private static final String KEY_SELECTED_TAB = "selected_tab";
-    private static final int TAB_COUNT = 3;
+    private static final int TAB_COUNT = 4;
 
     private ViewPager2 pager;
     private GlassNavigationBar bottomNav;
     private View bottomNavShell;
     private ImageView iconFamily;
     private ImageView iconLedger;
+    private ImageView iconGenealogy;
     private ImageView iconProfile;
     private TextView labelFamily;
     private TextView labelLedger;
+    private TextView labelGenealogy;
     private TextView labelProfile;
 
     private int selectedPage;
@@ -111,9 +114,11 @@ public class MainActivity extends FragmentActivity {
         bottomNavShell = findViewById(R.id.bottom_nav_shell);
         iconFamily = findViewById(R.id.icon_family);
         iconLedger = findViewById(R.id.icon_ledger);
+        iconGenealogy = findViewById(R.id.icon_genealogy);
         iconProfile = findViewById(R.id.icon_profile);
         labelFamily = findViewById(R.id.label_family);
         labelLedger = findViewById(R.id.label_ledger);
+        labelGenealogy = findViewById(R.id.label_genealogy);
         labelProfile = findViewById(R.id.label_profile);
     }
 
@@ -136,7 +141,8 @@ public class MainActivity extends FragmentActivity {
 
     private void setupPager() {
         pager.setAdapter(new MainPagerAdapter(this));
-        pager.setOffscreenPageLimit(TAB_COUNT - 1);
+        // 首屏只保留相邻页面，避免首次登录时同时请求家庭、族谱和个人中心。
+        pager.setOffscreenPageLimit(1);
         pager.setUserInputEnabled(false);
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
@@ -158,7 +164,8 @@ public class MainActivity extends FragmentActivity {
     private void setupNav() {
         findViewById(R.id.nav_family).setOnClickListener(v -> selectTabFromTap(0));
         findViewById(R.id.nav_ledger).setOnClickListener(v -> selectTabFromTap(1));
-        findViewById(R.id.nav_profile).setOnClickListener(v -> selectTabFromTap(2));
+        findViewById(R.id.nav_genealogy).setOnClickListener(v -> selectTabFromTap(2));
+        findViewById(R.id.nav_profile).setOnClickListener(v -> selectTabFromTap(3));
         bottomNav.setOnTabDragListener(page -> showTab(page, true));
     }
 
@@ -182,15 +189,17 @@ public class MainActivity extends FragmentActivity {
     private void updateNavColors() {
         int selectedColor = getColor(R.color.nav_selected);
         int unselectedColor = getColor(R.color.nav_unselected);
-        int[] colors = {unselectedColor, unselectedColor, unselectedColor};
+        int[] colors = {unselectedColor, unselectedColor, unselectedColor, unselectedColor};
         colors[selectedPage] = selectedColor;
 
         iconFamily.setImageTintList(ColorStateList.valueOf(colors[0]));
         labelFamily.setTextColor(colors[0]);
         iconLedger.setImageTintList(ColorStateList.valueOf(colors[1]));
         labelLedger.setTextColor(colors[1]);
-        iconProfile.setImageTintList(ColorStateList.valueOf(colors[2]));
-        labelProfile.setTextColor(colors[2]);
+        iconGenealogy.setImageTintList(ColorStateList.valueOf(colors[2]));
+        labelGenealogy.setTextColor(colors[2]);
+        iconProfile.setImageTintList(ColorStateList.valueOf(colors[3]));
+        labelProfile.setTextColor(colors[3]);
     }
 
     /** “我的”页退出按钮调用：先确认，再通知服务端使 token 失效。 */
@@ -317,6 +326,9 @@ public class MainActivity extends FragmentActivity {
             }
             if (position == 1) {
                 return new LedgerFragment();
+            }
+            if (position == 2) {
+                return new GenealogyFragment();
             }
             return new ProfileFragment();
         }
